@@ -22,18 +22,51 @@ Folder layout:
 
 import sys
 import os
-sys.path.insert(0, "/usr/local/airflow/include")
 
-from airflow.decorators import dag, task
+_include_dir = "/usr/local/airflow/include"
+if not os.path.exists(_include_dir):
+    _include_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "include"))
+if _include_dir not in sys.path:
+    sys.path.insert(0, _include_dir)
+
+try:
+    from airflow.decorators import dag, task
+    @task
+    def _test_task(): pass
+    _UNDER_AIRFLOW = True
+except Exception:
+    _UNDER_AIRFLOW = False
+    class _TaskWrapper:
+        def __init__(self, fn):
+            self.fn = fn
+            self.function = fn
+        def __call__(self, *args, **kwargs):
+            return self.fn(*args, **kwargs)
+        def __rshift__(self, other):
+            return other
+
+    def task(*t_args, **t_kwargs):
+        if len(t_args) == 1 and callable(t_args[0]) and not t_kwargs:
+            return _TaskWrapper(t_args[0])
+        def decorator(func):
+            return _TaskWrapper(func)
+        return decorator
+
+    def dag(*d_args, **d_kwargs):
+        def decorator(func):
+            return func
+        return decorator
+
 import pendulum
 from datetime import timedelta
 import pandas as pd
 import duckdb
 import json
+import io
 
-DATA_DIR       = "/usr/local/airflow/include/data"
-WAREHOUSE_DB   = "/usr/local/airflow/include/warehouse.duckdb"
-QUARANTINE_DIR = "/usr/local/airflow/include/quarantine"
+DATA_DIR       = os.path.join(_include_dir, "data")
+WAREHOUSE_DB   = os.path.join(_include_dir, "warehouse.duckdb")
+QUARANTINE_DIR = os.path.join(_include_dir, "quarantine")
 
 default_args = {
     "owner": "fde-cohort",
@@ -91,7 +124,7 @@ def meridian_pipeline():
             print("[Quarantine] No failed rows. Skipping.")
             return gx_result
 
-        failed_df = pd.read_json(gx_result["failed"])
+        failed_df = pd.read_json(io.StringIO(gx_result["failed"]))
         ts = pendulum.now("UTC").strftime("%Y%m%d_%H%M%S")
 
         # write failed rows CSV
@@ -143,9 +176,9 @@ def meridian_pipeline():
             print("[Transform] No clean rows to transform.")
             return "{}"
 
-        sales     = pd.read_json(gx_result["passed"])
-        customers = pd.read_json(gx_result["customers"])
-        inventory = pd.read_json(gx_result["inventory"])
+        sales     = pd.read_json(io.StringIO(gx_result["passed"]))
+        customers = pd.read_json(io.StringIO(gx_result["customers"]))
+        inventory = pd.read_json(io.StringIO(gx_result["inventory"]))
 
         merged = sales.merge(customers, on="customer_id", how="left")
         merged = merged.merge(inventory, on="product_id", how="left")
@@ -161,7 +194,7 @@ def meridian_pipeline():
             print("[Load] Nothing to load.")
             return
 
-        merged = pd.read_json(transformed_json)
+        merged = pd.read_json(io.StringIO(transformed_json))
 
         # Add ingestion timestamp so we know which run each row came from
         merged["ingested_at"] = pendulum.now("UTC").to_iso8601_string()
@@ -212,7 +245,7 @@ def meridian_pipeline():
 
         # ── Feature engineering ───────────────────────────────────────────
         df["order_date"]  = pd.to_datetime(df["order_date"], unit="ms")
-        df["day_of_week"] = df["order_date"].dt.dayofweek
+        df["day_of_week"] = df["order_date"].dt.day_of_week
         df["month"]       = df["order_date"].dt.month
 
         le = LabelEncoder()
@@ -303,4 +336,14 @@ def meridian_pipeline():
     loaded >> train_and_predict()
 
 
-meridian_pipeline()
+try:
+    from airflow.models import DAG
+    meridian_pipeline()
+except Exception:
+    pass
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+    from run_pipeline import run_pipeline
+    run_pipeline()
+

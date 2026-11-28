@@ -15,13 +15,14 @@ Returns:
 
 import pandas as pd
 import json
+import io
 from datetime import datetime
 
 
 def run_gx_checks(sales_json: str, customers_json: str, inventory_json: str) -> dict:
-    sales     = pd.read_json(sales_json)
-    customers = pd.read_json(customers_json)
-    inventory = pd.read_json(inventory_json)
+    sales     = pd.read_json(io.StringIO(sales_json))
+    customers = pd.read_json(io.StringIO(customers_json))
+    inventory = pd.read_json(io.StringIO(inventory_json))
 
     failed_masks = []
     summary      = {}

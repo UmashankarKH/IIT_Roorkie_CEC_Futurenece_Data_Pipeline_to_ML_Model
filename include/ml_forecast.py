@@ -35,7 +35,7 @@ def prepare_features(df: pd.DataFrame):
 
     # Convert order_date from int (epoch ms) to datetime
     df["order_date"] = pd.to_datetime(df["order_date"], unit="ms")
-    df["day_of_week"] = df["order_date"].dt.dayofweek   # 0=Mon, 6=Sun
+    df["day_of_week"] = df["order_date"].dt.day_of_week   # 0=Mon, 6=Sun
     df["month"]       = df["order_date"].dt.month
 
     # Encode categorical columns → numbers (ML models need numbers)

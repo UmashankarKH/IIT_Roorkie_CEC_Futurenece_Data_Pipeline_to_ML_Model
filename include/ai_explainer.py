@@ -32,13 +32,19 @@ class AlertState(TypedDict):
 
 def _get_llm(temperature: float = 0):
     """Returns Azure OpenAI LLM if credentials are available, else None."""
-    try:
-        from airflow.models import Variable
-        api_key   = Variable.get("AZURE_OPENAI_API_KEY", default_var=None)
-        endpoint  = Variable.get("AZURE_OPENAI_ENDPOINT", default_var=None)
-        deployment = Variable.get("AZURE_OPENAI_DEPLOYMENT", default_var="gpt-5.4-mini")
-    except Exception:
-        api_key = endpoint = deployment = None
+    api_key = os.getenv("AZURE_OPENAI_API_KEY")
+    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
+    deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5.4-mini")
+
+    if not api_key or not endpoint:
+        if os.getenv("AIRFLOW_HOME") or os.getenv("AIRFLOW__CORE__DAGS_FOLDER"):
+            try:
+                from airflow.models import Variable
+                api_key   = api_key or Variable.get("AZURE_OPENAI_API_KEY", default_var=None)
+                endpoint  = endpoint or Variable.get("AZURE_OPENAI_ENDPOINT", default_var=None)
+                deployment = deployment or Variable.get("AZURE_OPENAI_DEPLOYMENT", default_var="gpt-5.4-mini")
+            except Exception:
+                pass
 
     if not api_key or not endpoint:
         return None
